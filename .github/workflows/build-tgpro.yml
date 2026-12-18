@@ -18,10 +18,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Gradle with Cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
-      - name: Configure TG-PRO branding and API keys
+      - name: Configure TG-PRO branding, purple theme, sound and API keys
         env:
           API_ID: ${{ secrets.TELEGRAM_API_ID }}
           API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
@@ -30,17 +33,57 @@ jobs:
             echo "TELEGRAM_APP_ID=$API_ID" >> local.properties
             echo "TELEGRAM_APP_HASH=$API_HASH" >> local.properties
           fi
+
+          # Rename app to TG-PRO
           find . -path "*/res/values*/strings.xml" -exec sed -i 's/>NekoX</>TG-PRO</g; s/>Telegram</>TG-PRO</g' {} + || true
+
+          # Add photographer.theart credit to app strings
+          find . -path "*/res/values*/strings.xml" -exec sed -i 's/Telegram for Android/TG-PRO • photographer.theart (https:\/\/www.instagram.com\/photographer.theart)/g' {} + || true
+
+          # Apply Viber-inspired purple palette (#7360F2 / #5946D2)
+          find . -path "*/res/values*/colors.xml" -exec sed -i \
+            -e 's/#527da3/#7360F2/gi' \
+            -e 's/#517da2/#7360F2/gi' \
+            -e 's/#4e79a0/#7360F2/gi' \
+            -e 's/#5288c1/#7360F2/gi' \
+            -e 's/#2ca5e0/#7360F2/gi' \
+            -e 's/#436685/#5946D2/gi' \
+            -e 's/#3e6180/#5946D2/gi' {} + || true
+
+          # Replace default action bar / accent blue in Theme.java
+          if [ -f "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java" ]; then
+            sed -i \
+              -e 's/0xff527da3/0xff7360f2/gi' \
+              -e 's/0xff517da2/0xff7360f2/gi' \
+              -e 's/0xff436685/0xff5946d2/gi' \
+              -e 's/0xff2ca5e0/0xff7360f2/gi' \
+              "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java" || true
+          fi
+
+          # Replace launcher icon if tgpro_icon.png exists in repo root
+          if [ -f "tgpro_icon.png" ]; then
+            find . -name "ic_launcher.png" -exec cp tgpro_icon.png {} \; || true
+            find . -name "ic_launcher_round.png" -exec cp tgpro_icon.png {} \; || true
+          fi
+
+          # Bundle custom notification sound if tgpro_sound.ogg or tgpro_sound.mp3 exists
+          mkdir -p TMessagesProj/src/main/res/raw
+          if [ -f "tgpro_sound.ogg" ]; then
+            cp tgpro_sound.ogg TMessagesProj/src/main/res/raw/tgpro_sound.ogg
+          fi
+          if [ -f "tgpro_sound.mp3" ]; then
+            cp tgpro_sound.mp3 TMessagesProj/src/main/res/raw/tgpro_sound.mp3
+          fi
 
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Build TG-PRO Debug APK (Main App Only)
+        run: ./gradlew :TMessagesProj_App:assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: TG-PRO-APK
-          path: "**/build/outputs/apk/**/*.apk"
+          path: "TMessagesProj_App/build/outputs/apk/**/*.apk"
           if-no-files-found: warn
